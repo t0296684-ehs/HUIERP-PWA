@@ -180,6 +180,13 @@
   .result-retry { border: none; background: var(--error); color: #fff; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 
   .footer { text-align: center; padding: 16px 0 10px; color: var(--text-mute); font-size: 11px; letter-spacing: 2px; opacity: 0.5; }
+
+  .photo-assign-item { display: flex; align-items: center; gap: 10px; background: var(--paper); border-radius: 14px; padding: 10px; box-shadow: var(--shadow-sm); }
+  .photo-assign-item img { width: 60px; height: 60px; border-radius: 10px; object-fit: cover; flex-shrink: 0; }
+  .photo-order-input { flex: 1; min-width: 0; border: 2px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 14px; font-family: inherit; color: var(--text); }
+  .photo-order-input:focus { outline: none; border-color: var(--accent); }
+  .photo-same-btn { flex-shrink: 0; border: none; background: #EDF2F7; color: var(--text-light); border-radius: 8px; padding: 8px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .photo-assign-item .thumb-remove { width: 26px; height: 26px; background: rgba(197,48,48,0.1); color: var(--error); }
   .action-sheet-bg { position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:888;display:flex;align-items:flex-end;justify-content:center; }
   .action-sheet { background:var(--paper);width:100%;max-width:480px;border-radius:24px 24px 0 0;padding:20px 20px 36px;display:flex;flex-direction:column;gap:10px; }
   .action-sheet-title { font-size:13px;color:var(--text-mute);text-align:center;letter-spacing:1px;margin-bottom:4px; }
@@ -341,35 +348,15 @@
       </div>
     </div>
 
-  </div>
-
   <div id="pane-photo" class="pane" style="padding:24px 20px 40px;flex-direction:column;gap:16px">
     <div class="step-badge"><span class="dot"></span>成品照片</div>
     <h2 class="step-title">上傳成品照片</h2>
-    <p class="step-desc">輸入訂單編號，拍照或選照片，自動存入該訂單</p>
+    <p class="step-desc">拍照或選照片後，每張分別填上對應的訂單編號，避免搞混</p>
 
-    <div class="confirm-card">
-      <div class="confirm-header">
-        <span class="confirm-header-title">訂單編號</span>
-        <span class="confirm-header-badge">必填</span>
-      </div>
-      <table class="confirm-table">
-        <tr>
-          <td class="field-label">編號</td>
-          <td><input type="text" id="photoOrderNo" class="field-input" placeholder="例如：B00052" style="text-transform:uppercase"></td>
-        </tr>
-      </table>
-    </div>
+    <div id="photoList" style="display:flex;flex-direction:column;gap:10px;"></div>
 
-    <div class="thumb-grid" id="photoThumbGrid">
-      <div class="thumb-add" onclick="triggerPhotoPick()">
-        <span class="thumb-add-icon">📷</span>
-        <span class="thumb-add-label">拍照 / 選照片</span>
-      </div>
-    </div>
-    <div class="batch-count hidden" id="photoCount">已選 <span id="photoNum">0</span> 張</div>
-
-    <button class="btn btn-primary hidden" id="photoSubmitBtn" onclick="startPhotoUpload()">上 傳 照 片 ✓</button>
+    <button class="btn btn-secondary" onclick="triggerPhotoPick()">📷 拍照 / 加入照片</button>
+    <button class="btn btn-primary hidden" id="photoSubmitBtn" onclick="startPhotoUpload()">上 傳 全 部 ✓</button>
 
     <div id="photoUploading" class="hidden">
       <div class="uploading"><div class="spinner"></div><div class="uploading-text">上 傳 中</div><div class="uploading-hint" id="photoUploadHint">正在上傳第 1 張...</div></div>
@@ -411,6 +398,8 @@
 
     <div id="todoResult" class="hidden"></div>
     <button class="btn btn-primary" id="todoSubmitBtn" onclick="submitTodo()">送 出 ✓</button>
+  </div>
+
   </div>
 
   <div class="footer">A H U I  ·  v 4 . 0</div>
@@ -1052,7 +1041,8 @@ async function confirmAndUploadSingle() {
   catch(e) { document.getElementById('singleErrorMsg').textContent = e.message; showCameraState('error'); }
 }
 
-// ══ 成品照片上傳 ══
+// ══ 成品照片上傳（每張照片各自綁定訂單編號，避免搞混）══
+// photoFiles: [{dataUrl, base64, orderNo}]
 let photoFiles = [];
 
 function triggerPhotoPick() { document.getElementById('photoInput').click(); }
@@ -1061,32 +1051,42 @@ async function handlePhotoFiles(event) {
   const newFiles = Array.from(event.target.files);
   if (!newFiles.length) return;
   const compressed = await Promise.all(newFiles.map(f => compressImage(f)));
-  compressed.forEach(c => photoFiles.push(c));
+  compressed.forEach(c => photoFiles.push({...c, orderNo: ''}));
   event.target.value = '';
-  renderPhotoThumbs();
+  renderPhotoList();
 }
 
-function renderPhotoThumbs() {
-  const grid = document.getElementById('photoThumbGrid');
-  grid.innerHTML = '';
+function renderPhotoList() {
+  const list = document.getElementById('photoList');
+  list.innerHTML = '';
   photoFiles.forEach((item, idx) => {
-    const div = document.createElement('div');
-    div.className = 'thumb-item';
-    div.innerHTML = `<img src="${item.dataUrl}" alt=""><div class="thumb-remove" onclick="removePhotoThumb(${idx})">✕</div><div class="thumb-num">${idx+1}</div>`;
-    grid.appendChild(div);
+    const row = document.createElement('div');
+    row.className = 'photo-assign-item';
+    row.innerHTML = `
+      <img src="${item.dataUrl}" alt="">
+      <input type="text" class="photo-order-input" data-idx="${idx}"
+             placeholder="訂單編號 例如 B00052" value="${item.orderNo}"
+             style="text-transform:uppercase" oninput="updatePhotoOrderNo(${idx}, this.value)">
+      ${idx > 0 ? `<button class="photo-same-btn" onclick="copyPrevOrderNo(${idx})" title="同上一筆編號">同上</button>` : ''}
+      <div class="thumb-remove" style="position:static;flex-shrink:0" onclick="removePhotoItem(${idx})">✕</div>
+    `;
+    list.appendChild(row);
   });
-  const add = document.createElement('div');
-  add.className = 'thumb-add';
-  add.onclick = triggerPhotoPick;
-  add.innerHTML = `<span class="thumb-add-icon">📷</span><span class="thumb-add-label">${photoFiles.length ? '繼續加入' : '拍照 / 選照片'}</span>`;
-  grid.appendChild(add);
-  const hasFiles = photoFiles.length > 0;
-  document.getElementById('photoCount').classList.toggle('hidden', !hasFiles);
-  document.getElementById('photoNum').textContent = photoFiles.length;
-  document.getElementById('photoSubmitBtn').classList.toggle('hidden', !hasFiles);
+  document.getElementById('photoSubmitBtn').classList.toggle('hidden', photoFiles.length === 0);
 }
 
-function removePhotoThumb(idx) { photoFiles.splice(idx,1); renderPhotoThumbs(); }
+function updatePhotoOrderNo(idx, val) {
+  photoFiles[idx].orderNo = val.trim().toUpperCase();
+}
+
+function copyPrevOrderNo(idx) {
+  if (idx === 0) return;
+  const prevNo = photoFiles[idx - 1].orderNo;
+  photoFiles[idx].orderNo = prevNo;
+  renderPhotoList();
+}
+
+function removePhotoItem(idx) { photoFiles.splice(idx, 1); renderPhotoList(); }
 
 async function uploadOnePhoto(orderNo, base64, mimeType) {
   const {webhookUrl, webhookKey} = getConfig();
@@ -1108,10 +1108,17 @@ async function uploadOnePhoto(orderNo, base64, mimeType) {
 async function startPhotoUpload() {
   const c = getConfig();
   if (!c.webhookKey) { openSettings(); return; }
+  if (photoFiles.length === 0) { alert('請先加入照片'); return; }
 
-  const orderNo = document.getElementById('photoOrderNo').value.trim().toUpperCase();
-  if (!orderNo) { alert('請輸入訂單編號'); return; }
-  if (photoFiles.length === 0) { alert('請先選照片'); return; }
+  // 逐張檢查訂單編號是否都已填寫，避免上傳到錯的地方或漏填
+  for (let i = 0; i < photoFiles.length; i++) {
+    if (!photoFiles[i].orderNo) {
+      alert(`第 ${i+1} 張照片還沒填訂單編號`);
+      const input = document.querySelector(`.photo-order-input[data-idx="${i}"]`);
+      if (input) input.focus();
+      return;
+    }
+  }
 
   document.getElementById('photoSubmitBtn').classList.add('hidden');
   document.getElementById('photoUploading').classList.remove('hidden');
@@ -1121,12 +1128,13 @@ async function startPhotoUpload() {
   const results = [];
 
   for (let i = 0; i < total; i++) {
-    document.getElementById('photoUploadHint').textContent = `正在上傳第 ${i+1} 張（共 ${total} 張）...`;
+    const item = photoFiles[i];
+    document.getElementById('photoUploadHint').textContent = `正在上傳第 ${i+1} 張（共 ${total} 張）・訂單 ${item.orderNo}...`;
     try {
-      const r = await uploadOnePhoto(orderNo, photoFiles[i].base64, 'image/jpeg');
-      results.push({ok: true, fileName: r.fileName});
+      const r = await uploadOnePhoto(item.orderNo, item.base64, 'image/jpeg');
+      results.push({ok: true, orderNo: item.orderNo, fileName: r.fileName});
     } catch(e) {
-      results.push({ok: false, msg: e.message});
+      results.push({ok: false, orderNo: item.orderNo, msg: e.message});
     }
   }
 
@@ -1139,7 +1147,7 @@ async function startPhotoUpload() {
     div.innerHTML = `
       <div class="result-num">#${i+1}</div>
       <div class="result-info">
-        <div class="name">訂單 ${orderNo}</div>
+        <div class="name">訂單 ${r.orderNo}</div>
         <div class="hint">${r.ok ? '✅ 已存入 ' + r.fileName : '❌ ' + (r.msg||'上傳失敗')}</div>
       </div>
     `;
@@ -1151,10 +1159,9 @@ async function startPhotoUpload() {
 
 function resetPhotoUpload() {
   photoFiles = [];
-  document.getElementById('photoOrderNo').value = '';
   document.getElementById('photoResultList').innerHTML = '';
   document.getElementById('photoResetBtn').classList.add('hidden');
-  renderPhotoThumbs();
+  renderPhotoList();
 }
 
 if ('serviceWorker' in navigator) {
